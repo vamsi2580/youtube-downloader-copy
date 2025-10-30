@@ -30,28 +30,89 @@ async function getInfo() {
       <img src="${data.thumbnails?.slice(-1)[0]?.url || ''}" width="320">
     `;
 
-    // --- add filesize info in MB ---
-    let options = data.formats
-      .filter(f => f.vcodec !== 'none') // only include video-containing formats
-    .map(f => `<option value="${f.format_id}">
-  ${f.format} (${f.ext || ''}) - ${f.filesize ? (f.filesize/1048576).toFixed(2)+' MB' : 'Unknown size'}
-</option>`)
+      // --- build full format table like yt-dlp -F ---
+    if (!data.formats || data.formats.length === 0) {
+      document.getElementById('formats').innerHTML = `<p>No formats found.</p>`;
+      return;
+    }
 
-      .join('');
+    let rows = data.formats.map(f => `
+      <tr>
+        <td>${f.format_id}</td>
+        <td>${f.ext || ''}</td>
+        <td>${f.resolution || 'audio only'}</td>
+        <td>${f.fps || ''}</td>
+        <td>${f.vcodec || ''}</td>
+        <td>${f.acodec || ''}</td>
+        <td>${f.filesize || 'Unknown'}</td>
+        <td>${f.tbr || ''}</td>
+        <td>${f.format_note || ''}</td>
+        <td>${f.protocol || ''}</td>
+        <td><button class="dl-btn" data-id="${f.format_id}" data-vcodec="${f.vcodec}" data-acodec="${f.acodec}">⬇️</button></td>
+      </tr>
+    `).join('');
 
     const formatsDiv = document.getElementById('formats');
     formatsDiv.innerHTML = `
-      <select id="formatSelect">${options}</select>
-      <button id="downloadBtn">Download</button>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>EXT</th>
+            <th>RESOLUTION</th>
+            <th>FPS</th>
+            <th>VCODEC</th>
+            <th>ACODEC</th>
+            <th>SIZE</th>
+            <th>BITRATE</th>
+            <th>NOTE</th>
+            <th>PROTO</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
     `;
 
-    document.getElementById('downloadBtn').addEventListener('click', () => {
-      const format = document.getElementById('formatSelect').value;
-      const downloadUrl = `/download?url=${encodeURIComponent(url)}&format=${format}`;
-      window.location.href = downloadUrl;
+    // --- download button logic ---
+    document.querySelectorAll('.dl-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const format = btn.dataset.id;
+        const vcodec = btn.dataset.vcodec;
+        const acodec = btn.dataset.acodec;
+
+        // --- detect if it's video-only ---
+        if (vcodec !== 'none' && acodec === 'none') {
+          const confirmMerge = confirm(
+            "This format is video-only (no audio).\n\nDo you want to:\n- OK → Download Video + Best Audio\n- Cancel → Download Video Only"
+          );
+
+          if (confirmMerge) {
+            startDownload(url, `${format}+bestaudio/best`);
+          } else {
+            startDownload(url, format);
+          }
+        } 
+        // --- audio-only formats ---
+        else if (vcodec === 'none' && acodec !== 'none') {
+          startDownload(url, format);
+        }
+        // --- combined formats ---
+        else {
+          startDownload(url, format);
+        }
+      });
     });
+
   } catch (err) {
     document.getElementById('loader').style.display = 'none';
+    console.error(err);
     alert('Failed to fetch info: ' + err.message);
   }
+}
+
+// 🔽 Helper function to start the download
+function startDownload(url, format) {
+  const downloadUrl = `/download?url=${encodeURIComponent(url)}&format=${encodeURIComponent(format)}`;
+  window.location.href = downloadUrl;
 }
